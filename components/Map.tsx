@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import {
   MapContainer,
   TileLayer,
@@ -11,74 +11,153 @@ import {
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 
+// ✅ Custom marker icons
+const startIcon = L.icon({
+  iconUrl:
+    "https://cdn.jsdelivr.net/gh/pointhi/leaflet-color-markers@master/img/marker-icon-blue.png",
+  shadowUrl:
+    "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.7.1/images/marker-shadow.png",
+  iconSize: [30, 45],
+  iconAnchor: [15, 45],
+  popupAnchor: [0, -40],
+});
+
+const endIcon = L.icon({
+  iconUrl:
+    "https://cdn.jsdelivr.net/gh/pointhi/leaflet-color-markers@master/img/marker-icon-red.png",
+  shadowUrl:
+    "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.7.1/images/marker-shadow.png",
+  iconSize: [30, 45],
+  iconAnchor: [15, 45],
+  popupAnchor: [0, -40],
+});
+
+// 🔹 Default center (New Delhi)
+const defaultCenter: [number, number] = [28.6139, 77.209];
+
 export default function Map() {
+  const [city1, setCity1] = useState("");
+  const [city2, setCity2] = useState("");
   const [route, setRoute] = useState<[number, number][]>([]);
+  const [distance, setDistance] = useState<number | null>(null);
 
-  useEffect(() => {
-    async function fetchRoute() {
-      const apiKey =
-        "eyJvcmciOiI1YjNjZTM1OTc4NTExMTAwMDFjZjYyNDgiLCJpZCI6Ijg4NWNmMTI3MDA1NzQxYjY5MTI1ZjQ1NjQ2YTRhYTMyIiwiaCI6Im11cm11cjY0In0=";
-      const response = await fetch(
-        `https://api.openrouteservice.org/v2/directions/driving-car?api_key=${apiKey}&start=77.2090,28.6139&end=78.0081,27.1767`
-      );
-      const data = await response.json();
+  const apiKey =
+    process.env.NEXT_PUBLIC_ORS_API_KEY as string; // ⬅️ replace with env variable later
 
-      // Convert [lng, lat] to [lat, lng] for Leaflet
-      const coordinates = data.features[0].geometry.coordinates.map(
-        (coord: [number, number]) => [coord[1], coord[0]]
-      );
-      setRoute(coordinates);
+  // Convert city → coords
+  async function geocodeCity(city: string) {
+    const res = await fetch(
+      `https://api.openrouteservice.org/geocode/search?api_key=${apiKey}&text=${encodeURIComponent(
+        city
+      )}`
+    );
+    const data = await res.json();
+    if (data.features && data.features.length > 0) {
+      return data.features[0].geometry.coordinates; // [lng, lat]
     }
-    fetchRoute();
-  }, []);
+    return null;
+  }
 
-  // 🔹 Custom marker icons
-  const delhiIcon = new L.Icon({
-    iconUrl:
-      "https://cdn-icons-png.flaticon.com/512/684/684908.png", // red pin
-    iconSize: [38, 38],
-    iconAnchor: [19, 38],
-    popupAnchor: [0, -35],
-  });
+  // Fetch route
+  async function fetchRoute() {
+    if (!city1 || !city2) return;
 
-  const agraIcon = new L.Icon({
-    iconUrl:
-      "https://cdn-icons-png.flaticon.com/512/684/684908.png", // you can use diff. color if you want
-    iconSize: [38, 38],
-    iconAnchor: [19, 38],
-    popupAnchor: [0, -35],
-    className: "agra-marker",
-  });
+    const startCoords = await geocodeCity(city1);
+    const endCoords = await geocodeCity(city2);
+
+    if (!startCoords || !endCoords) {
+      alert("Could not find one of the cities!");
+      return;
+    }
+
+    const res = await fetch(
+      `https://api.openrouteservice.org/v2/directions/driving-car?api_key=${apiKey}&start=${startCoords[0]},${startCoords[1]}&end=${endCoords[0]},${endCoords[1]}`
+    );
+    const data = await res.json();
+
+    if (data.features && data.features.length > 0) {
+      const coords = data.features[0].geometry.coordinates.map(
+        (c: [number, number]) => [c[1], c[0]] // Leaflet wants [lat, lng]
+      );
+      setRoute(coords);
+
+      const distMeters = data.features[0].properties.segments[0].distance;
+      setDistance(distMeters / 1000);
+    }
+  }
 
   return (
-    <MapContainer
-      center={[28.6139, 77.2090]} // New Delhi
-      zoom={6}
-      style={{ height: "100%", width: "100%" }}
-    >
-      {/* Base Map */}
-      <TileLayer
-        url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-        attribution='&copy; OpenStreetMap contributors'
-      />
+    <div className="flex flex-col w-full h-full p-4 gap-4">
+      {/* 🔹 Search Form */}
+      <div className="flex gap-4 items-center">
+        <input
+          type="text"
+          placeholder="Enter first city"
+          value={city1}
+          onChange={(e) => setCity1(e.target.value)}
+          className="border rounded px-3 py-2 w-48"
+        />
+        <input
+          type="text"
+          placeholder="Enter second city"
+          value={city2}
+          onChange={(e) => setCity2(e.target.value)}
+          className="border rounded px-3 py-2 w-48"
+        />
+        <button
+          onClick={fetchRoute}
+          className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700"
+        >
+          Find Route
+        </button>
+      </div>
 
-      {/* Markers */}
-      <Marker position={[28.6139, 77.2090]} icon={delhiIcon}>
-        <Popup>
-          🏙️ <b>New Delhi</b> <br /> Starting Point
-        </Popup>
-      </Marker>
-
-      <Marker position={[27.1767, 78.0081]} icon={agraIcon}>
-        <Popup>
-          🕌 <b>Agra</b> <br /> Destination
-        </Popup>
-      </Marker>
-
-      {/* Shortest Highway Route */}
-      {route.length > 0 && (
-        <Polyline positions={route} pathOptions={{ color: "blue", weight: 4 }} />
+      {/* 🔹 Distance Info */}
+      {distance && (
+        <p className="text-lg font-semibold text-gray-700">
+          🚗 Shortest Distance:{" "}
+          <span className="text-blue-600">{distance.toFixed(2)} km</span>
+        </p>
       )}
-    </MapContainer>
+
+      {/* 🔹 Map */}
+      <div className="flex-1 rounded-2xl overflow-hidden shadow-lg">
+        <MapContainer
+          center={defaultCenter}
+          zoom={5}
+          zoomControl={false} // ⬅️ removes zoom buttons
+          style={{ height: "100%", width: "100%" }}
+        >
+          <TileLayer
+            url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+            attribution='&copy; OpenStreetMap contributors'
+          />
+
+          {/* Start + End Markers */}
+          {route.length > 0 && (
+            <>
+              <Marker position={route[0]} icon={startIcon}>
+                <Popup>
+                  <b>{city1}</b> (Start Point)
+                </Popup>
+              </Marker>
+              <Marker position={route[route.length - 1]} icon={endIcon}>
+                <Popup>
+                  <b>{city2}</b> (Destination)
+                </Popup>
+              </Marker>
+            </>
+          )}
+
+          {/* Route Polyline */}
+          {route.length > 0 && (
+            <Polyline
+              positions={route}
+              pathOptions={{ color: "blue", weight: 5, opacity: 0.8 }}
+            />
+          )}
+        </MapContainer>
+      </div>
+    </div>
   );
 }
